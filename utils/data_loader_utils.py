@@ -23,7 +23,6 @@ import os
 import h5py
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 from scipy import stats, signal
 from typing import Literal
 from pathlib import Path
@@ -101,6 +100,8 @@ def datafile_read(file: os.PathLike, plotting=True):
 
     # plotting
     if plotting:
+        import matplotlib.pyplot as plt
+
         plt.figure(figsize=(20, 5))
         plt.plot(samples, vibration_data[:, 0], 'b')
         plt.ylabel('X-axis Vibration Data')
@@ -155,86 +156,93 @@ def format_file(file: os.PathLike):
         df["window"] = pd.to_numeric(df["window"], downcast="integer")
         
     return df
+        
 
-def time_features(x):
-    x = np.asarray(x, dtype=float)
-    x_centered = x - x.mean()
-    rms = np.sqrt(np.mean(x**2))
-    peak = np.max(np.abs(x))
+
+def time_features(samples):
+    """Compute main's 13 time-domain features for one signal."""
+    samples = np.asarray(samples, dtype=float)
+    centered = samples - samples.mean()
+    rms = np.sqrt(np.mean(samples ** 2))
+    peak = np.max(np.abs(samples))
+    abs_mean = np.mean(np.abs(samples))
+    varying = np.ptp(samples) > 0
     return {
-        "mean": x.mean(),
-        "std": x.std(ddof=1),
-        "min": x.min(),
-        "max": x.max(),
-        "ptp": np.ptp(x),
+        "mean": samples.mean(),
+        "std": samples.std(ddof=1) if len(samples) > 1 else 0.0,
+        "min": samples.min(),
+        "max": samples.max(),
+        "ptp": np.ptp(samples),
         "rms": rms,
-        "abs_mean": np.mean(np.abs(x)),
-        "skew": stats.skew(x),
-        "kurtosis": stats.kurtosis(x),
-        "crest_factor": peak / rms if rms > 0 else 0,
-        "shape_factor": rms / np.mean(np.abs(x)) if np.mean(np.abs(x)) > 0 else 0,
-        "impulse_factor": peak / np.mean(np.abs(x)) if np.mean(np.abs(x)) > 0 else 0,
-        "zero_crossing_rate": np.mean(np.diff(np.sign(x_centered)) != 0),
+        "abs_mean": abs_mean,
+        "skew": stats.skew(samples) if varying else 0.0,
+        "kurtosis": stats.kurtosis(samples) if varying else 0.0,
+        "crest_factor": peak / rms if rms > 0 else 0.0,
+        "shape_factor": rms / abs_mean if abs_mean > 0 else 0.0,
+        "impulse_factor": peak / abs_mean if abs_mean > 0 else 0.0,
+        "zero_crossing_rate": (
+            np.mean(np.diff(np.sign(centered)) != 0) if len(samples) > 1 else 0.0
+        ),
     }
-     
-def freq_features(x, fs=2000, nperseg=1024):
-    x = np.asarray(x, dtype=float)
-    x = x - x.mean()
 
-    f, psd = signal.welch(x, fs=fs, nperseg=nperseg, window="hann")
+
+def freq_features(samples, fs=2000, nperseg=1024):
+    """Compute main's 12 Welch-spectrum features for one signal."""
+    samples = np.asarray(samples, dtype=float)
+    samples = samples - samples.mean()
+    frequencies, psd = signal.welch(
+        samples, fs=fs, nperseg=min(nperseg, len(samples)), window="hann"
+    )
     psd_sum = psd.sum()
-    p = psd / psd_sum if psd_sum > 0 else np.ones_like(psd) / len(psd)
-
-    centroid = np.sum(f * p)
-    spread = np.sqrt(np.sum(((f - centroid) ** 2) * p))
-    cumulative = np.cumsum(p)
-
-    feats = {
-        "dominant_freq": f[np.argmax(psd)],
+    probabilities = psd / psd_sum if psd_sum > 0 else np.ones_like(psd) / len(psd)
+    centroid = np.sum(frequencies * probabilities)
+    spread = np.sqrt(np.sum((frequencies - centroid) ** 2 * probabilities))
+    cumulative = np.cumsum(probabilities)
+    frequency_step = frequencies[1] - frequencies[0] if len(frequencies) > 1 else fs
+    features = {
+        "dominant_freq": frequencies[np.argmax(psd)],
         "peak_psd": psd.max(),
-        "total_power": psd_sum * (f[1] - f[0]),
+        "total_power": psd_sum * frequency_step,
         "spectral_centroid": centroid,
         "spectral_spread": spread,
-        "spectral_skew": np.sum(((f - centroid) ** 3) * p) / (spread**3 + 1e-12),
-        "spectral_kurtosis": np.sum(((f - centroid) ** 4) * p) / (spread**4 + 1e-12),
-        "spectral_entropy": -np.sum(p * np.log2(p + 1e-12)),
-        "spectral_rolloff_85": f[np.searchsorted(cumulative, 0.85)],
+        "spectral_skew": np.sum((frequencies - centroid) ** 3 * probabilities)
+        / (spread ** 3 + 1e-12),
+        "spectral_kurtosis": np.sum((frequencies - centroid) ** 4 * probabilities)
+        / (spread ** 4 + 1e-12),
+        "spectral_entropy": -np.sum(probabilities * np.log2(probabilities + 1e-12)),
+        "spectral_rolloff_85": frequencies[np.searchsorted(cumulative, 0.85)],
     }
+    bands = {"low": (0, fs / 20), "mid": (fs / 20, fs / 8), "high": (fs / 8, fs / 2)}
+    for name, (lower, upper) in bands.items():
+        mask = (frequencies >= lower) & (frequencies < upper)
+        features[f"band_power_{name}"] = (
+            np.trapezoid(psd[mask], frequencies[mask]) if mask.any() else 0.0
+        )
+    return features
 
-    bands = {"low": (0, fs/20), "mid": (fs/20, fs/8), "high": (fs/8, fs/2)}
-    for name, (lo, hi) in bands.items():
-        mask = (f >= lo) & (f < hi)
-        feats[f"band_power_{name}"] = np.trapezoid(psd[mask], f[mask]) if mask.any() else 0.0
 
-    return feats
-        
 def extract_window_features(window, fs=2000):
-    """ Generates a vector with the sample set variables for X, Y and Z given a 4,000 record window of vibration data.
+    """Return 100 time/frequency features for X, Y, Z and their magnitude."""
+    values = np.asarray(window, dtype=np.float64)
 
-    Args:
-        window (np.array): 4,000 record window array of vibration data.
-        fs (int, optional): Sample rate of the data in Hz. Defaults to 2000.
+    if values.ndim != 2 or values.shape[1] != 3 or len(values) == 0:
+        raise ValueError("Expected a nonempty array with X, Y, Z columns.")
 
-    Returns:
-        feats (pd.DataFrame): Dataframe including all the feature set variables for X, Y and Z.
-    """
-    feats = {}
-    axes = {"x": window[:, 0], "y": window[:, 1], "z": window[:, 2]}
+    if not np.isfinite(values).all():
+        raise ValueError("Window contains missing or infinite values.")
 
-    for name, sig in axes.items():
-        for k, v in time_features(sig).items():
-            feats[f"{name}_{k}"] = v
-        for k, v in freq_features(sig, fs).items():
-            feats[f"{name}_{k}"] = v
+    if not np.isfinite(fs) or fs <= 0:
+        raise ValueError("Sample rate must be finite and positive.")
 
-    # Combined magnitude of the 3 axes (orientation-independent)
-    mag = np.sqrt((window ** 2).sum(axis=1))
-    for k, v in time_features(mag).items():
-        feats[f"mag_{k}"] = v
-    for k, v in freq_features(mag, fs).items():
-        feats[f"mag_{k}"] = v
-
-    return feats
+    features = {}
+    axes = {axis: values[:, column] for column, axis in enumerate(("x", "y", "z"))}
+    axes["mag"] = np.sqrt((values ** 2).sum(axis=1))
+    for axis, samples in axes.items():
+        for name, value in time_features(samples).items():
+            features[f"{axis}_{name}"] = value
+        for name, value in freq_features(samples, fs).items():
+            features[f"{axis}_{name}"] = value
+    return features
 
 
 if __name__ == "__main__":

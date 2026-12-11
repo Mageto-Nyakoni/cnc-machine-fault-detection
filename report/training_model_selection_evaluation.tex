@@ -1,0 +1,138 @@
+\subsection{Training, model selection, and evaluation}
+
+Training and model selection were completed separately for anomaly
+detection and classification. Isolation Forest and One-Class SVM
+identified unusual vibration patterns, while Random Forest and
+XGBoost predicted machine and operation labels. All four models
+were fitted using healthy vibration windows. Anomaly detection
+used 4{,}096-sample windows, while classification used
+4{,}000-sample windows, producing different feature-table sizes.
+
+\subsubsection{Anomaly detection}
+
+The anomaly detection pipeline produced 42{,}978 windows, including
+41{,}643 healthy windows and 1{,}335 faulty windows. We randomly
+sampled 34{,}382 healthy windows for training using a random seed
+of 42. This represented approximately 80\% of all available windows.
+
+The remaining 7{,}261 healthy windows and all faulty windows were
+divided between validation and final test buckets. Faulty windows
+were sorted by filename before division. The validation bucket
+contained 4{,}297 windows, including 667 faulty windows. The final
+test bucket contained 4{,}299 windows, including 668 faulty windows.
+Their anomaly rates were 15.52\% and 15.54\%, respectively.
+
+Partitioning was performed at the window level. Windows from the
+same recording could therefore appear in different buckets. These
+results measure performance on held-out windows without enforcing
+separation by source recording.
+
+Feature selection used the validation bucket to assess how well
+individual features separated healthy and faulty windows. We
+calculated the ROC-AUC of each feature and retained features when
+\[
+\left|\mathrm{AUC}_j - 0.5\right| > 0.1,
+\]
+where \(\mathrm{AUC}_j\) is the ROC-AUC obtained using feature
+\(j\) as an anomaly score. This criterion retained features
+associated with anomalies in either direction. Model fitting used
+healthy training windows, while feature and parameter selection
+used labeled validation examples.
+
+For One-Class SVM, we standardized the retained features using a
+scaler fitted on the training bucket. The fitted transformation
+was then applied to validation and test windows. The parameter
+search compared \(\nu\) values of 0.01, 0.05, and 0.10, together
+with kernel coefficients equal to 5, 10, and 20 times a reference
+value calculated from the standardized training features. This
+produced nine candidate configurations.
+
+For Isolation Forest, we compared 100, 200, 300, and 500 trees;
+sample sizes of 128, 256, 512, 1{,}024, and 2{,}048 windows per
+tree; and feature fractions of 0.1, 0.3, 0.5, 0.7, and 1.0.
+The search evaluated all 100 combinations using a random seed of 42.
+
+Each candidate was fitted on the same healthy training bucket.
+We selected configurations using validation average precision,
+which is labeled PR-AUC in the notebook, and also recorded
+validation ROC-AUC. After selection, the chosen configurations
+were refitted on the healthy training bucket and evaluated on the
+final test bucket. Final test windows were excluded from feature
+selection and parameter selection.
+
+\subsubsection{Classification}
+
+The classification pipeline produced 43{,}847 complete windows.
+Random Forest and XGBoost used identical feature columns and
+partitions for each task. Separate classifiers were trained for
+machine identification and operation identification.
+
+The recording-based protocol assigned all windows from a healthy
+recording to the same partition. The training set contained
+34{,}306 windows from 1{,}305 recordings. The test set contained
+8{,}166 windows from 327 other recordings. We verified that
+training and test sets shared no source recordings.
+
+Within this training set, we selected Random Forest's bootstrap
+sample size using three-fold stratified group cross-validation
+for operation classification. Source recordings defined the
+groups, and every candidate used identical folds. All 15 operation
+classes were present in the training and validation portions of
+each fold.
+
+The candidates included the original limit of 1{,}024 bootstrap
+draws per tree and sample sizes equal to 25\%, 50\%, and 100\%
+of the training-fold size. All other Random Forest settings
+remained fixed. We selected the candidate with the highest mean
+validation macro F1, which was the full-size bootstrap
+configuration, \texttt{max\_samples=None}.
+
+The original test recordings were excluded from cross-validation,
+and the selected setting was recorded before final test evaluation.
+We then refitted the baseline and selected configurations on the
+complete training set and evaluated both on the original test set.
+The selected setting was subsequently applied to the remaining
+classification tasks without further tuning. XGBoost retained its
+existing configuration throughout this experiment.
+
+For comparison, we also retained the original window-based
+classification protocol. Its training set contained 35{,}078
+healthy windows. The selection set contained 4{,}384 windows,
+including 687 faulty windows, while the final test set contained
+4{,}385 windows, including 688 faulty windows. Each classifier
+was fitted once per target and evaluated on both holdouts.
+
+This additional protocol allowed windows from the same recording
+to appear in training and evaluation. Its results were interpreted
+separately from those obtained using entirely held-out recordings.
+The evaluation populations also differed because the window-based
+holdouts included faulty windows, while the recording-based test
+set contained healthy windows only.
+
+\subsubsection{Performance evaluation}
+
+For anomaly detection, we reported ROC-AUC and average precision.
+Anomaly scores were oriented so that larger values indicated more
+unusual vibration patterns, with faulty windows treated as the
+positive class. ROC-AUC measured the models' ability to rank faulty
+windows above healthy windows, while average precision summarized
+precision across recall levels.
+
+For classification, we reported accuracy and macro F1. Accuracy
+measured the proportion of correctly classified evaluation windows.
+Macro F1 averaged the class-specific F1 scores across classes
+present in each evaluation partition, giving each represented
+class equal weight. We also recorded class-specific scores and
+sample counts to examine uneven performance.
+
+Predictions and performance metrics were calculated per window.
+Recordings determined the grouping used for the recording-based
+classification split and its cross-validation folds. Comparisons
+between models performing the same task used the same evaluation
+windows within each protocol.
+
+For classification, we also measured fitting time. This covered
+the model-training step and excluded data loading, feature
+extraction, sample-weight calculation, and prediction. Under the
+window-based protocol, selection and final test results shared
+the same fitting time because both used the same fitted model.
