@@ -23,7 +23,6 @@ import os
 import h5py
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 from scipy import stats, signal
 from typing import Literal
 from pathlib import Path
@@ -101,6 +100,8 @@ def datafile_read(file: os.PathLike, plotting=True):
 
     # plotting
     if plotting:
+        import matplotlib.pyplot as plt
+
         plt.figure(figsize=(20, 5))
         plt.plot(samples, vibration_data[:, 0], 'b')
         plt.ylabel('X-axis Vibration Data')

@@ -1,0 +1,6 @@
+protocol,split,windows,recordings,healthy_windows,faulty_windows,recordings_shared_with_train
+anomaly,train,35078,1632,35078,0,0
+anomaly,selection,4384,795,3697,687,761
+anomaly,final test,4385,855,3697,688,818
+recording,train,34306,1305,34306,0,0
+recording,test,8166,327,8166,0,0

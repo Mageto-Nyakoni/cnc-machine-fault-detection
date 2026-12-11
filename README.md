@@ -101,3 +101,75 @@ from 327 healthy recordings held out entirely from training.
 | recording | machine | XGBoost | test | 98.27% | 98.23% | 7.818 |
 | recording | operation | Random Forest | test | 76.32% | 73.69% | 4.839 |
 | recording | operation | XGBoost | test | 92.02% | 91.21% | 41.042 |
+
+## Random Forest sample-cap experiment
+
+Open `rf_sample_cap_experiment.ipynb` for the code walkthrough, or run:
+
+```sh
+python rf_sample_cap_experiment.py
+```
+
+If the original feature cache is available, reuse it instead of extracting
+features again:
+
+```sh
+python rf_sample_cap_experiment.py --features-cache ../bosch-features.pkl
+```
+
+This experiment changes only `max_samples`: 1,024 draws per tree (the
+baseline), 25% of the training-fold size, 50%, or a full training-fold-sized
+bootstrap sample (`None`). Bootstrap sampling uses replacement, so draws
+are not necessarily unique windows. All other model settings match the
+original Random Forest.
+
+The experiment focuses on operation classification with the recording
+split. It reserves the original test recordings and compares all four
+settings on identical three-fold `StratifiedGroupKFold` partitions within
+the training recordings. It checks class coverage and recording separation
+before fitting. The best mean validation macro F1 determines the selected
+sample cap. A tie retains the earlier setting, starting with the baseline.
+
+The selection is saved before the original baseline and selected model are
+fitted on the complete training set and evaluated on the test recordings.
+The scores remain per-window scores; recordings determine the split groups.
+XGBoost and the anomaly-style benchmark retain their original settings.
+
+Outputs in `results/rf_sample_cap/` include validation summaries and fold
+scores, recording assignments, final test scores, per-operation test scores,
+test predictions, confusion matrices, and an experiment configuration with
+package versions and source hashes. The notebook's last cell reads these
+saved scores without repeating training.
+
+### Sample-cap results
+
+Operation macro F1 on the original recording test increased from **73.69%**
+to **88.90%** (**+15.21 percentage points**) with `max_samples=None`.
+The selected model had **84.86%** mean three-fold validation macro F1, compared
+with **72.12%** for the original cap. Its final fit took **158.2 s**, versus
+**3.9 s** for the baseline. Only the sample cap changed.
+
+See [the experiment results](results/rf_sample_cap/README.md) for the validation
+comparison, final test results and reproduction details.
+
+## Sample-cap measurements on the remaining tasks
+
+| Task | Original macro F1 | Updated macro F1 | Change |
+| --- | ---: | ---: | ---: |
+| Machine, recording split | 95.48% | 97.91% | +2.43 pp |
+| Machine, anomaly-style final test | 63.43% | 69.43% | +6.00 pp |
+| Operation, anomaly-style final test | 64.05% | 78.95% | +14.90 pp |
+
+| Task | Original accuracy | Updated accuracy | Updated fit time |
+| --- | ---: | ---: | ---: |
+| Machine, recording split | 95.53% | 97.94% | 279.1 s |
+| Machine, anomaly-style final test | 90.99% | 94.18% | 424.8 s |
+| Operation, anomaly-style final test | 68.51% | 82.26% | 483.4 s |
+
+These use `max_samples=None` with the other Random Forest parameters fixed.
+The original baselines were reproduced before comparison. The anomaly-style
+rows retain the original split with overlapping source recordings.
+
+See [the complete measurements](results/rf_other_tasks/README.md) for selection
+scores, per-class limitations, runtime, and reproduction instructions. Run
+`python rf_other_tasks.py --features-cache ../bosch-features.pkl` to repeat them.

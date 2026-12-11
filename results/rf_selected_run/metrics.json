@@ -1,0 +1,18 @@
+{
+  "target": "operation",
+  "max_samples": null,
+  "seed": 42,
+  "macro_f1": 0.8890013381726767,
+  "accuracy": 0.8976242958608867,
+  "fit_seconds": 108.66089895891491,
+  "train_windows": 34306,
+  "test_windows": 8166,
+  "train_recordings": 1305,
+  "test_recordings": 327,
+  "matches_previous_predictions": true,
+  "feature_table_sha256": "ceacf9c72a85440b52612f7e7b66a6ef1d1285963ff42947f061ef1f95eca94c",
+  "python": "3.11.14",
+  "numpy": "2.4.6",
+  "pandas": "2.3.2",
+  "sklearn": "1.7.2"
+}
